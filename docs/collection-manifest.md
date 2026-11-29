@@ -41,6 +41,7 @@ worse promise than no manifest. `merlin-agent status --manifest` prints this lis
 | Windows | `net accounts` | Minimum password length, password history size, minimum and maximum password age, lockout threshold, lockout duration, lockout observation window |
 | macOS | `pwpolicy -getaccountpolicies` | Minimum password length |
 | macOS | `defaults read /Library/Preferences/com.apple.SoftwareUpdate LastSuccessfulDate` | When a macOS software update last succeeded |
+| macOS | `stat -f %u /dev/console`, then `launchctl asuser <that uid> osqueryi` running one fixed `screenlock` / `preferences` query | Screen-saver delay plus "require password after" delay, as one number of seconds |
 | Linux | `/etc/security/pwquality.conf`, `/etc/login.defs` | Minimum password length, complexity |
 | Linux | `/sys/firmware/efi/efivars/SecureBoot-*` | Whether Secure Boot is enforced |
 | Linux | `/sys/class/tpm/tpm0/tpm_version_major` | Whether a TPM is present, and its version |
@@ -104,12 +105,21 @@ never becomes a pass or a failure.
 macOS exposes materially less of its security posture at machine scope than Windows does, and
 several of these gaps are structural rather than temporary.
 
-- **The screen-lock idle interval is not observed, and usually neither is the screen lock at all.**
-  osquery's `screenlock` table reads the *current logged-in user's* context, and the agent runs as
-  root from a launch daemon, which has none — so it typically returns no rows. Even when it does, it
-  reports `grace_period`, the delay after the screensaver starts, not the idle time before it does.
-  Reporting that as the lock timeout would understate the machine's exposure, so it is not reported.
-  Only "the screen never requires a password" is sent, as an observed failure.
+- **The screen-lock timeout is read in the console user's session, and is the screen-saver delay
+  PLUS the "require password after" delay** (merlin #440). osquery's `screenlock` and `preferences`
+  tables read the *current user's* context, and the agent runs as root from a launch daemon, which
+  has none — so the pack's `screenlock` query returns no rows, and until this reading the timeout
+  was never observed. The agent now runs the same pinned `osqueryi` once, with one fixed query,
+  inside the console user's launchd session (`launchctl asuser`). The only identifier involved is
+  the console's numeric uid, taken from the owner of `/dev/console`, passed as one list argument and
+  never logged, stored or sent; the query output carries no user name, uid or session, and only the
+  combined seconds leave the machine. No home directory is opened by the agent.
+  `grace_period` alone is still never reported as the timeout: it is only half of it.
+  - **Not observed, honestly:** nobody at the console (login window), a screen saver set to never
+    start (the display may still sleep and lock, which is not read), either value missing or
+    unparsable, or osquery failing. "No password required" is sent as `0`, an observed failure.
+  - **Needs an agent release to take effect.** Agents already in the field keep sending nothing for
+    this reading on a Mac.
 - **Patch currency is reported as an AGE, never as a pending count.** macOS exposes no pending-update
   count through osquery and `softwareupdate --list` needs a network round trip the agent will not
   make on a user's machine — but `LastSuccessfulDate` in the machine-scope software-update

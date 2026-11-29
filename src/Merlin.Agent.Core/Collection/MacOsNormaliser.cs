@@ -15,14 +15,11 @@ namespace Merlin.Agent.Core.Collection;
 /// fleet rather than the occasional one.
 /// </para>
 /// <para>
-/// <b>Two readings are deliberately left unobserved on macOS, and each is a real gap rather than an
-/// oversight.</b> The screen-lock idle timeout is a per-user preference — osquery's
-/// <c>screenlock</c> table reads the logged-in user's context and this agent runs as root from a
-/// launch daemon, and the only other route names a person and opens their home directory, which
-/// <c>HostReader</c> forbids. Antimalware signature age has no locally readable "current" version to
-/// compare XProtect against. Merlin renders both as not observed, which is the honest answer;
-/// inventing a value would make a Mac look either compliant or non-compliant on evidence that does
-/// not exist.
+/// <b>Antimalware signature age is deliberately left unobserved on macOS</b>: there is no locally
+/// readable "current" version to compare XProtect against. Merlin renders it as not observed, which
+/// is the honest answer. The screen-lock timeout is a per-user preference that osquery cannot see
+/// from this root daemon, so it is NOT read here; <c>HostReader</c> reads it in the console user's
+/// session and <c>SupplementalReadings</c> merges it in (see <c>MacOsScreenLock</c>).
 /// </para>
 /// <para>
 /// <b><see cref="AgentReportPayload.Patching"/> is null HERE and filled by the supplemental
@@ -241,7 +238,8 @@ public static class MacOsNormaliser
     /// console user's own domain, and on an unmanaged Mac there is no machine-wide value at all.
     /// </para>
     /// <para>
-    /// So: not requiring a password is reported as <c>0</c> — Merlin's spelling of "never locks",
+    /// (Under root this table normally returns no rows; the supplemental reading of the console
+    /// user's session supersedes whatever is reported here.) So: not requiring a password is reported as <c>0</c> — Merlin's spelling of "never locks",
     /// an observed failure. Requiring one is reported as <c>null</c>, because the criterion is
     /// "locks within fifteen minutes" and the interval genuinely was not observed.
     /// <b>Do not substitute <c>grace_period</c> here.</b> It is the delay AFTER the screensaver

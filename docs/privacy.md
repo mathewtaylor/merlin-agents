@@ -26,8 +26,10 @@ It is enforced three ways:
    - the Windows Entra join info, whose registry key also holds user-identifying values;
    - `disk_encryption` on **macOS and Linux**, which also carries `uid` and `user_uuid` — the
      person who unlocked the volume;
-   - `screenlock` on macOS, which osquery resolves from the console user's own preferences and
-     returns with no username, uid or session attached.
+   - `screenlock` and one `preferences` key on macOS, which osquery resolves from the console
+     user's own preferences and returns with no username, uid or session attached. The agent runs
+     that one fixed query inside the console user's session, identified only by the console's
+     numeric uid, which is used for the command and never logged, stored or sent.
 3. An architecture test in the Merlin repository fails the build if any wire contract gains a
    member named for a session, user, owner or email.
 
@@ -45,7 +47,7 @@ them as *not observed*. [collection-manifest.md](collection-manifest.md) lists e
 | Disk encryption | Lost-laptop protection | A.8.24, A.5.33 | per volume | whole machine | whole machine |
 | Antimalware product and status | Malware protection | A.8.7 | ✓ | Gatekeeper only | — |
 | Firewall state | Host network control | A.8.20, A.8.21 | per profile | ✓ | ✓ |
-| Screen-lock inactivity timeout | Clear screen | A.7.7 | ✓ | — | — |
+| Screen-lock inactivity timeout | Clear screen | A.7.7 | ✓ | ✓ | — |
 | Verified boot, security processor | Platform integrity | A.8.1, A.8.9 | Secure Boot, TPM | SIP, Secure Enclave | Secure Boot, TPM |
 | Last update installed | Patch currency | A.8.8 | ✓ | — | proxy |
 | Local administrator account names | Privileged access | A.8.2 | ✓ | ✓ | ✓ |

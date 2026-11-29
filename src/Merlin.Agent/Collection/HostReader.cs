@@ -115,7 +115,48 @@ public static class HostReader
             PasswordMinimumLength: policy is null
                 ? null
                 : FindKeyedInteger(policy, "policyAttributeMinimumLength"),
-            LastUpdateInstalledAt: MacOsSoftwareUpdate.Parse(lastUpdate).LastUpdateInstalledAt);
+            LastUpdateInstalledAt: MacOsSoftwareUpdate.Parse(lastUpdate).LastUpdateInstalledAt,
+            ScreenLockTimeoutSeconds: MacOsScreenLockTimeout(deadline));
+    }
+
+    /// <summary>
+    /// Reads the screen-lock timeout from the console user's own session, where osquery run as root
+    /// cannot see it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>The screen-saver delay and the "require password after" delay are per-user, and the agent
+    /// runs as root from a launch daemon</b>, so the pack's <c>screenlock</c> query returns nothing
+    /// there. This runs the SAME pinned <c>osqueryi</c> inside the console user's launchd session
+    /// (<c>launchctl asuser</c>) with one constant query, so the settings are resolved by osquery
+    /// exactly as before and only the context differs.
+    /// </para>
+    /// <para>
+    /// <b>The only identifier involved is the console's numeric uid</b>, taken from the owner of
+    /// <c>/dev/console</c>, validated as a plain positive integer, passed as a single list argument
+    /// and never logged, stored or sent. The output has no user name, uid or session in it, and only
+    /// the combined number of seconds leaves this method. No home directory is opened by the agent.
+    /// A login window (no console user, or root) or any failure is <c>null</c>: not observed.
+    /// </para>
+    /// </remarks>
+    private static int? MacOsScreenLockTimeout(CollectionDeadline deadline)
+    {
+        string? osquery = OsqueryRunner.Locate();
+        string? owner = CommandRunner.Run("/usr/bin/stat", ["-f", "%u", "/dev/console"], deadline.Clamp(_timeout));
+
+        if (osquery is null
+            || !uint.TryParse(owner?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out uint uid)
+            || uid == 0)
+        {
+            return null;
+        }
+
+        string? output = CommandRunner.Run(
+            "/bin/launchctl",
+            ["asuser", uid.ToString(CultureInfo.InvariantCulture), osquery, "--json", MacOsScreenLock.Sql],
+            deadline.Clamp(_timeout));
+
+        return MacOsScreenLock.Parse(output);
     }
 
     /// <summary>

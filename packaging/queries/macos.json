@@ -13,7 +13,7 @@
     "and osquery resolves it internally without ever returning a username \u2014 see its own comment.",
     "",
     "macOS EXPOSES LESS AT MACHINE SCOPE THAN WINDOWS DOES, and the gaps are left as gaps. The",
-    "screen-lock idle interval, patch currency and antimalware signature age have no machine-wide",
+    "screen-lock idle interval (read separately in the console user's session), patch currency and antimalware signature age have no machine-wide",
     "source on a Mac without an MDM, so they are not collected and Merlin reports them as not",
     "observed. A query that guessed at them would be worse than the silence.",
     "",

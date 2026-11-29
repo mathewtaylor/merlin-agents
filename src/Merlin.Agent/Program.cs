@@ -662,6 +662,8 @@ public static class Program
             "pwpolicy -getaccountpolicies — the local password policy",
             "defaults read /Library/Preferences/com.apple.SoftwareUpdate LastSuccessfulDate — "
                 + "when a software update last succeeded",
+            "launchctl asuser <console uid> osqueryi — one fixed screenlock/preferences query, "
+                + "the screen-saver delay plus the password delay as one number of seconds",
         ],
         _ =>
         [

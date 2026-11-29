@@ -38,6 +38,10 @@ namespace Merlin.Agent.Core.Collection;
 /// <param name="TpmPresent">Whether a hardware security processor is present.</param>
 /// <param name="TpmVersion">Its version, where readable.</param>
 /// <param name="LastUpdateInstalledAt">When a package or update was last installed.</param>
+/// <param name="ScreenLockTimeoutSeconds">
+/// Idle seconds before the screen locks; <c>0</c> means it never does. Read on macOS from the
+/// console user's own settings, because osquery run as root cannot see them.
+/// </param>
 public sealed record SupplementalReadings(
     int? PasswordMinimumLength = null,
     bool? PasswordComplexityEnabled = null,
@@ -51,7 +55,8 @@ public sealed record SupplementalReadings(
     bool? SecureBootEnabled = null,
     bool? TpmPresent = null,
     string? TpmVersion = null,
-    DateTimeOffset? LastUpdateInstalledAt = null)
+    DateTimeOffset? LastUpdateInstalledAt = null,
+    int? ScreenLockTimeoutSeconds = null)
 {
     /// <summary>
     /// Folds these readings into a payload, keeping whichever source actually observed something.
@@ -115,7 +120,7 @@ public sealed record SupplementalReadings(
         bool? secureBoot = SecureBootEnabled ?? existing?.SecureBootEnabled;
         bool? tpm = TpmPresent ?? existing?.TpmPresent;
         string? tpmVersion = TpmVersion ?? existing?.TpmVersion;
-        int? screenLock = existing?.ScreenLockTimeoutSeconds;
+        int? screenLock = ScreenLockTimeoutSeconds ?? existing?.ScreenLockTimeoutSeconds;
 
         return firewall is null && secureBoot is null && tpm is null && screenLock is null
             ? null
