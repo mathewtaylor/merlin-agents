@@ -98,6 +98,54 @@ internal sealed class UpdateTestKit : IDisposable
         return buffer.ToArray();
     }
 
+    /// <summary>Builds a tar.gz from named entries, in order.</summary>
+    public static byte[] BuildArchiveWith(params (string Name, string Contents)[] entries)
+    {
+        using MemoryStream compressed = new();
+
+        using (GZipStream gzip = new(compressed, CompressionLevel.Fastest, leaveOpen: true))
+        using (TarWriter writer = new(gzip, leaveOpen: true))
+        {
+            foreach ((string name, string contents) in entries)
+            {
+                Add(writer, name, contents);
+            }
+        }
+
+        return compressed.ToArray();
+    }
+
+    /// <summary>Builds a zip from named entries, in order.</summary>
+    public static byte[] BuildZipArchiveWith(params (string Name, string Contents)[] entries)
+    {
+        using MemoryStream buffer = new();
+
+        using (ZipArchive archive = new(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach ((string name, string contents) in entries)
+            {
+                Write(archive, name, contents);
+            }
+        }
+
+        return buffer.ToArray();
+    }
+
+    /// <summary>Writes a stand-in for the installed query packs, one manifest per platform.</summary>
+    public static void PlaceQueries(string directory, string marker)
+    {
+        Directory.CreateDirectory(directory);
+
+        foreach (string name in PackageArchive.QueryPackFileNames)
+        {
+            File.WriteAllText(Path.Combine(directory, name), Manifest(marker));
+        }
+    }
+
+    /// <summary>A minimal manifest whose content says where it came from.</summary>
+    public static string Manifest(string marker) =>
+        $$"""{ "queries": { "{{marker}}": { "sql": "SELECT 1;" } } }""";
+
     /// <summary>The lower-case hex SHA-256 of some bytes.</summary>
     public static string Digest(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 

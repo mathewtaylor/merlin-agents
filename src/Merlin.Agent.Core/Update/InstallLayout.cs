@@ -94,6 +94,23 @@ public sealed class InstallLayout
     /// </remarks>
     public string StagingDirectory => Path.Combine(InstallDirectory, ".staging");
 
+    /// <summary>The directory the query manifests live in, beside the binaries.</summary>
+    /// <remarks>
+    /// The agent resolves <c>queries/&lt;platform&gt;.json</c> against its own directory, so this is
+    /// the one place a refreshed pack can go and be read.
+    /// </remarks>
+    public string QueriesDirectory => Path.Combine(InstallDirectory, "queries");
+
+    /// <summary>
+    /// Where the outgoing query packs are retained, paired with the agent's retained binary.
+    /// </summary>
+    /// <remarks>
+    /// <b>Restored together with the agent, never apart from it.</b> A binary from before 0.6.0 does
+    /// not know the inventory gate, so handing it a pack that carries the software queries would
+    /// read installed software on a machine whose deployment never asked for it.
+    /// </remarks>
+    public string PreviousQueriesDirectory => QueriesDirectory + ".previous";
+
     /// <summary>The file name a component carries, with the platform's executable suffix.</summary>
     /// <param name="component">The component.</param>
     /// <returns>The file name, as it appears in the archive and on disk.</returns>

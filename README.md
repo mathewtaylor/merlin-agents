@@ -78,6 +78,15 @@ happened to somebody:
 | **Execute before commit** | the staged binary is run once *while the working one is still in place*. This is what catches an antivirus quarantine, a wrong architecture or a missing library — none of which a hash can see. |
 | **Never both in one run** | if the agent and the updater are both behind, one moves now and the other on a later run, after this one has proved itself |
 
+**The query packs travel with the agent.** When the updater replaces the agent it also replaces
+`queries/` from the same package, so a release that adds a query is read without reinstalling. The
+three manifests are staged and parsed first and the directory is renamed into place only after the
+binary has landed, under the same machine lock a collection takes; a package with a missing or
+unreadable manifest leaves the installed packs alone. The outgoing packs are kept beside the
+retained binary and restored with it on a revert. Machines that reached a version through an
+updater older than this change still carry their install-time packs until the next agent swap made
+by an updater that has it.
+
 **Rolling back is a pin.** An administrator pins a device — or the whole fleet — to an earlier
 version and the updater downgrades it on its next run, provided that version's package entry is
 still configured. Releases stage across rings so a bad one reaches one or two machines rather than

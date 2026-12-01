@@ -184,6 +184,17 @@ process that replaces a SYSTEM binary. Four properties bound it:
    is only ever one binary deep, so a second unproven swap would discard the last one known to
    work.
 
+**The query packs move with the agent, never on their own.** The packs decide what is read on the
+machine, so they are held to the same chain as the binary: they come only out of the package that
+passed the allowlist and the SHA-256 pin, only the three named manifests directly under `queries/`
+are taken (nothing else in the archive can reach the install tree by this route), each must parse
+before any is used, and the directory is renamed into place only AFTER the new agent binary has
+landed — a new pack beside an old binary is the one pairing that could do harm, because a binary
+from before the inventory gate would run the software queries unconditionally. For the same reason
+the outgoing packs are retained as `queries.previous` only beside a retained `merlin-agent.previous`,
+and a revert puts both back. Any failure leaves the `queries/` that was there; the whole swap runs
+under the machine lock, so no collection reads the packs while they move.
+
 The residual is both binaries broken at once — a release bad in both, or an antivirus engine
 quarantining both. Nothing on the machine recovers and it needs a manual reinstall; staged rollout
 is what bounds that to one or two machines instead of the fleet, and is not optional for that

@@ -61,6 +61,14 @@ public sealed record SwapResult(
 /// they run on this machine.
 /// </para>
 /// <para>
+/// <b>Replacing the agent replaces its query packs too.</b> The manifests are staged and checked
+/// alongside the binary, before anything is committed, and renamed into place only after the binary
+/// has landed — as a whole directory, never file by file. A failure at any point leaves the
+/// <c>queries/</c> that was there. The swap runs inside the update turn, which holds the
+/// machine-wide lock for its whole run, so no collection can be reading the packs while they move;
+/// see <see cref="MachineLock"/>.
+/// </para>
+/// <para>
 /// <b>The host allowlist is checked here, before any download</b>, so no caller can route around
 /// it. See <see cref="PackageHosts"/> for why a server-side list is not the control it looks like.
 /// </para>
@@ -234,6 +242,16 @@ public sealed class ComponentSwapper
 
             MakeExecutable(stagedBinary);
 
+            // THE AGENT'S QUERY PACKS ARE STAGED WITH IT, before anything is committed. An archive
+            // that breaches a cap here throws, and the swap fails with the binary AND the packs
+            // untouched. A package with no packs, or a partial one, still replaces the binary —
+            // the manifests the machine already has keep working, as they did before the packs
+            // were refreshed at all.
+            string stagedQueries = Path.Combine(staging, "queries");
+            QueryPackExtraction packs = component == AgentComponent.Agent
+                ? PackageArchive.ExtractQueryPacks(archivePath, stagedQueries)
+                : QueryPackExtraction.Absent;
+
             // EXECUTE BEFORE COMMIT. A quarantined, wrong-architecture or dependency-missing binary
             // fails here, with the working one still in place and the machine still reporting.
             ProbeResult probed = _probe.Execute(stagedBinary, "--version", TimeSpan.FromSeconds(60));
@@ -277,10 +295,15 @@ public sealed class ComponentSwapper
 
             _swapped = true;
 
+            string queries = component == AgentComponent.Agent
+                ? " " + RefreshQueries(packs, stagedQueries, retainedPrevious, version)
+                : string.Empty;
+
             return SwapResult.Succeeded(
-                retainedPrevious
+                (retainedPrevious
                     ? $"{fileName} replaced with {reported}. The previous binary is retained beside it."
-                    : $"{fileName} installed at {reported}. There was no previous binary to retain.",
+                    : $"{fileName} installed at {reported}. There was no previous binary to retain.")
+                + queries,
                 reported,
                 retainedPrevious);
         }
@@ -365,11 +388,13 @@ public sealed class ComponentSwapper
 
             string? restored = _probe.Version(current);
 
+            string queries = component == AgentComponent.Agent ? RestoreQueries() : string.Empty;
+
             return new SwapResult(
                 AgentUpdateOutcome.Reverted,
                 $"{fileName} did not run inside its window, so the previous binary "
                 + $"({restored ?? "unknown version"}) was restored. The one that failed is kept "
-                + $"beside it as {Path.GetFileName(broken)}.",
+                + $"beside it as {Path.GetFileName(broken)}.{queries}",
                 restored);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -444,6 +469,156 @@ public sealed class ComponentSwapper
             }
 
             return $"{fileName} was not replaced: {exception.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Renames the staged query packs into place, after the agent binary has landed.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>After the binary, never before.</b> A new pack beside an OLD binary is the one pairing that
+    /// can do harm: a binary from before the inventory gate would run the software queries
+    /// unconditionally. The reverse — a new binary on the old pack — is exactly the state every
+    /// machine was in before this refresh existed, and degrades to "not observed".
+    /// </para>
+    /// <para>
+    /// <b>Two directory renames, with the old one put back if the second fails.</b> No platform
+    /// offers an atomic exchange of two non-empty directories, so the guarantee is the one that can
+    /// be given: at every instant there is a complete <c>queries/</c> on disk or none, never a
+    /// mixture, and no collection runs in the gap because this whole turn holds the machine lock.
+    /// The staged directory sits under the install directory, so both renames stay on one volume.
+    /// </para>
+    /// <para>
+    /// <b>The outgoing pack is retained only beside a retained binary</b>, so <c>queries.previous</c>
+    /// always belongs to <c>merlin-agent.previous</c>. When the binary was not promoted, neither is
+    /// the pack, and whatever was retained before stays paired with what it came with.
+    /// </para>
+    /// <para>
+    /// <b>It never fails the swap.</b> The binary has already landed and been recorded; reporting
+    /// Failed now would have the next run replace a working binary a second time. The sentence it
+    /// returns says what happened to the packs, and goes into the swap's detail.
+    /// </para>
+    /// </remarks>
+    private string RefreshQueries(
+        QueryPackExtraction packs,
+        string stagedQueries,
+        bool retainedPrevious,
+        string version)
+    {
+        switch (packs)
+        {
+            case QueryPackExtraction.Absent:
+                return $"The {version} package carries no query packs, so the installed ones stay.";
+            case QueryPackExtraction.Incomplete:
+                return $"The {version} package's query packs were incomplete or unreadable, so the "
+                    + "installed ones stay.";
+        }
+
+        string live = _layout.QueriesDirectory;
+        string previous = _layout.PreviousQueriesDirectory;
+        string aside = retainedPrevious
+            ? previous
+            : Path.Combine(_layout.StagingDirectory, "queries.outgoing-" + Guid.NewGuid().ToString("N"));
+        bool movedAside = false;
+
+        try
+        {
+            if (Directory.Exists(live))
+            {
+                if (retainedPrevious)
+                {
+                    TryDeleteDirectory(previous);
+                }
+
+                Directory.Move(live, aside);
+                movedAside = true;
+            }
+
+            Directory.Move(stagedQueries, live);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            if (movedAside && !Directory.Exists(live))
+            {
+                try
+                {
+                    Directory.Move(aside, live);
+                }
+                catch (Exception second) when (second is IOException or UnauthorizedAccessException)
+                {
+                    _log($"  the query packs could not be refreshed ({exception.Message}) and the "
+                        + $"previous ones could not be put back either. They are at {aside}.");
+
+                    return $"The query packs could not be refreshed and are at {aside}.";
+                }
+            }
+
+            _log($"  the query packs were not refreshed: {exception.Message}");
+
+            return $"The query packs were not refreshed ({exception.Message}); the installed ones stay.";
+        }
+
+        if (!retainedPrevious && movedAside)
+        {
+            TryDeleteDirectory(aside);
+        }
+
+        return "The query packs were refreshed with it.";
+    }
+
+    /// <summary>
+    /// Puts the retained query packs back beside a restored agent.
+    /// </summary>
+    /// <remarks>
+    /// A restored binary paired with the pack that came after it can run queries it predates —
+    /// see <see cref="InstallLayout.PreviousQueriesDirectory"/>. Like the refresh, it never fails
+    /// the revert: the binary is back, and that is the outcome the other component acts on.
+    /// </remarks>
+    /// <returns>A sentence for the revert's detail, or empty when there was nothing retained.</returns>
+    private string RestoreQueries()
+    {
+        string live = _layout.QueriesDirectory;
+        string previous = _layout.PreviousQueriesDirectory;
+        string failed = live + ".failed";
+
+        if (!Directory.Exists(previous))
+        {
+            return string.Empty;
+        }
+
+        bool movedAside = false;
+
+        try
+        {
+            if (Directory.Exists(live))
+            {
+                TryDeleteDirectory(failed);
+                Directory.Move(live, failed);
+                movedAside = true;
+            }
+
+            Directory.Move(previous, live);
+
+            return " Its query packs were restored with it.";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            if (movedAside && !Directory.Exists(live))
+            {
+                try
+                {
+                    Directory.Move(failed, live);
+                }
+                catch (Exception second) when (second is IOException or UnauthorizedAccessException)
+                {
+                    // Nothing further to try; the message below names where they are.
+                }
+            }
+
+            _log($"  the retained query packs could not be restored: {exception.Message}");
+
+            return $" Its query packs could not be restored ({exception.Message}).";
         }
     }
 
