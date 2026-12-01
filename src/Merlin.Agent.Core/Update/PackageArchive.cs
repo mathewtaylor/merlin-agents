@@ -1,10 +1,11 @@
 using System.Formats.Tar;
 using System.IO.Compression;
+using System.Text.Json;
 
 namespace Merlin.Agent.Core.Update;
 
 /// <summary>
-/// Extracts ONE named binary out of a downloaded package archive.
+/// Extracts one named binary, or the query packs, out of a downloaded package archive.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -13,13 +14,14 @@ namespace Merlin.Agent.Core.Update;
 /// versions that were never tested together.
 /// </para>
 /// <para>
-/// <b>The swapper takes only the component it is replacing.</b> Unpacking the whole archive over
-/// the install directory would overwrite the OTHER binary — the running one, or the one this
-/// process is forbidden to touch — which is the single point of failure mutual replacement exists
-/// to remove. It would also rewrite <c>queries/</c> underneath a collection that may be in flight.
-/// A consequence worth stating plainly: <b>the query packs are NOT refreshed by an update</b>, so a
-/// version that adds a query does not start reading it until the machine is reinstalled. A missing
-/// query reads as "not observed", which is a visible degradation rather than a wrong answer.
+/// <b>The swapper takes only the component it is replacing — plus, when that is the agent, the
+/// query packs.</b> Unpacking the whole archive over the install directory would overwrite the OTHER
+/// binary — the running one, or the one this process is forbidden to touch — which is the single
+/// point of failure mutual replacement exists to remove. So the binary comes out by name through
+/// <see cref="TryExtract"/>, and the three manifests come out together through
+/// <see cref="ExtractQueryPacks"/> into a staging directory the swapper renames into place. The
+/// packs belong to the agent: they are what it runs, and a version that adds a query has to bring
+/// the query with it or it never reads it.
 /// </para>
 /// <para>
 /// <b>Entry names are matched on the FILE NAME, never on the whole path.</b> CI writes the Windows
@@ -59,6 +61,127 @@ public static class PackageArchive
         return IsZip(archivePath)
             ? TryExtractFromZip(archivePath, fileName, destinationPath)
             : TryExtractFromTarGz(archivePath, fileName, destinationPath);
+    }
+
+    /// <summary>
+    /// The query manifests every package carries, one per platform.
+    /// </summary>
+    /// <remarks>
+    /// <b>All three or none.</b> A machine reads only its own, but the install directory holds all
+    /// three — the installers copy the whole folder — and a refresh that replaced two would leave a
+    /// tree no release ever shipped.
+    /// </remarks>
+    public static IReadOnlyList<string> QueryPackFileNames { get; } =
+        ["linux.json", "macos.json", "windows.json"];
+
+    /// <summary>
+    /// Extracts the three query manifests into a directory.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Only entries directly under <c>queries/</c> whose names are on
+    /// <see cref="QueryPackFileNames"/> are taken</b>, so nothing else in the archive can reach the
+    /// install tree through this path, whatever it is called. The file name is the only part of the
+    /// entry used to build the output path, which is what keeps a <c>../</c> entry inside
+    /// <paramref name="destinationDirectory"/>.
+    /// </para>
+    /// <para>
+    /// <b>Each manifest must parse as JSON before the pack counts as complete.</b> The agent refuses
+    /// to collect at all on a manifest it cannot read, so a pack that arrived truncated is worse
+    /// than the old one — and the caller keeps the old one unless this says
+    /// <see cref="QueryPackExtraction.Complete"/>.
+    /// </para>
+    /// <para>
+    /// The entry-count and per-entry byte caps apply here exactly as they do to the binary, and
+    /// breaching either throws <see cref="InvalidDataException"/>.
+    /// </para>
+    /// </remarks>
+    /// <param name="archivePath">The downloaded archive.</param>
+    /// <param name="destinationDirectory">
+    /// An empty directory to write the manifests into. <b>Never the live <c>queries/</c></b>: the
+    /// caller renames this into place only once it is complete.
+    /// </param>
+    /// <returns>Whether the archive carried a complete, readable pack.</returns>
+    public static QueryPackExtraction ExtractQueryPacks(string archivePath, string destinationDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(archivePath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationDirectory);
+
+        Directory.CreateDirectory(destinationDirectory);
+
+        HashSet<string> written = new(StringComparer.OrdinalIgnoreCase);
+
+        if (IsZip(archivePath))
+        {
+            using ZipArchive archive = ZipFile.OpenRead(archivePath);
+
+            int seen = 0;
+
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                Count(ref seen);
+
+                if (QueryPackName(entry.FullName) is not { } name || !written.Add(name))
+                {
+                    continue;
+                }
+
+                using Stream content = entry.Open();
+
+                Extract(content, Path.Combine(destinationDirectory, name));
+            }
+        }
+        else
+        {
+            using FileStream file = File.OpenRead(archivePath);
+            using GZipStream decompressed = new(file, CompressionMode.Decompress);
+            using TarReader reader = new(decompressed);
+
+            int seen = 0;
+
+            while (reader.GetNextEntry() is { } entry)
+            {
+                Count(ref seen);
+
+                if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile)
+                    || QueryPackName(entry.Name) is not { } name
+                    || !written.Add(name))
+                {
+                    continue;
+                }
+
+                string target = Path.Combine(destinationDirectory, name);
+
+                if (entry.DataStream is { } content)
+                {
+                    Extract(content, target);
+                }
+                else
+                {
+                    File.WriteAllBytes(target, []);
+                }
+            }
+        }
+
+        if (written.Count == 0)
+        {
+            return QueryPackExtraction.Absent;
+        }
+
+        if (written.Count != QueryPackFileNames.Count)
+        {
+            return QueryPackExtraction.Incomplete;
+        }
+
+        foreach (string name in QueryPackFileNames)
+        {
+            if (!IsReadableJson(Path.Combine(destinationDirectory, name)))
+            {
+                return QueryPackExtraction.Incomplete;
+            }
+        }
+
+        return QueryPackExtraction.Complete;
     }
 
     /// <summary>
@@ -229,9 +352,78 @@ public static class PackageArchive
         }
     }
 
+    /// <summary>
+    /// The manifest an entry is, when it is one: directly under <c>queries/</c>, with a name on
+    /// <see cref="QueryPackFileNames"/>.
+    /// </summary>
+    /// <remarks>
+    /// Normalised the same way as <see cref="Matches"/> — the tar carries <c>./queries/x.json</c>,
+    /// the zip <c>queries/x.json</c> or <c>queries\x.json</c> depending on what wrote it.
+    /// </remarks>
+    private static string? QueryPackName(string entryName)
+    {
+        string normalised = entryName.Replace('\\', '/');
+
+        if (normalised.StartsWith("./", StringComparison.Ordinal))
+        {
+            normalised = normalised[2..];
+        }
+
+        string[] segments = normalised.Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+        if (segments.Length != 2
+            || !string.Equals(segments[0], "queries", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        foreach (string name in QueryPackFileNames)
+        {
+            if (string.Equals(segments[1], name, StringComparison.OrdinalIgnoreCase))
+            {
+                return name;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsReadableJson(string path)
+    {
+        try
+        {
+            using FileStream stream = File.OpenRead(path);
+            using JsonDocument document = JsonDocument.Parse(stream);
+
+            return document.RootElement.ValueKind == JsonValueKind.Object;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     private static bool Matches(string entryName, string fileName) =>
         string.Equals(
             Path.GetFileName(entryName.Replace('\\', '/')),
             fileName,
             StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>What <see cref="PackageArchive.ExtractQueryPacks"/> found.</summary>
+public enum QueryPackExtraction
+{
+    /// <summary>
+    /// The package carries no query packs at all. The installed ones stay; this is what a package
+    /// built before the packs were bundled looks like.
+    /// </summary>
+    Absent,
+
+    /// <summary>
+    /// Some manifests were missing, or one did not parse. The installed ones stay.
+    /// </summary>
+    Incomplete,
+
+    /// <summary>All three manifests were extracted and each one parses.</summary>
+    Complete,
 }
