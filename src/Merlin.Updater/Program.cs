@@ -1,5 +1,6 @@
 using Merlin.Agent.Core;
 using Merlin.Agent.Core.Platform;
+using Merlin.Agent.Core.Schedule;
 using Merlin.Agent.Core.State;
 using Merlin.Agent.Core.Update;
 
@@ -49,8 +50,18 @@ public static class Program
     /// archive several times in a minute is pointless; swapping a binary several times in a minute
     /// is worse. <c>run --now</c> bypasses it, because an operator asking is not a scheduler
     /// catching up.
+    /// <para>
+    /// <b>Forty-five minutes, three quarters of the hourly cadence.</b> It was an hour when the
+    /// updater ran every six; left at an hour beside an hourly schedule it would refuse any run
+    /// that a scheduler fired a few seconds early — launchd coalesces timers, and a Windows
+    /// repetition is not to the second — and so skip every other check. Forty-five minutes still
+    /// collapses what it exists for: a catch-up burst on wake lands within minutes, and the Linux
+    /// timer's <c>OnActiveSec=15min</c> proving run, which fires again whenever the timer is
+    /// re-armed, lands fifteen minutes after the previous check. The worst a skipped run costs is
+    /// one check two hours apart instead of one.
+    /// </para>
     /// </remarks>
-    private static readonly TimeSpan _minimumInterval = TimeSpan.FromHours(1);
+    private static readonly TimeSpan _minimumInterval = TimeSpan.FromMinutes(45);
 
     /// <summary>Entry point.</summary>
     /// <param name="args">Command-line arguments.</param>
@@ -125,7 +136,10 @@ public static class Program
             // has afterwards.
             swapLog: Console.WriteLine,
             decisionLog: log,
-            minimumInterval: _minimumInterval);
+            minimumInterval: _minimumInterval,
+
+            // The AGENT's schedule — never this process's own. See ScheduleHealer.
+            scheduleHealer: ScheduleHealer.ForThisMachine(InstallLayout.Current));
 
         UpdateTurnResult result = await turn.RunAsync(
             operatorRequested,
@@ -230,6 +244,11 @@ public static class Program
             {
                 Console.WriteLine($"             {detail}");
             }
+        }
+
+        if (state.LastScheduleDetail is { Length: > 0 } schedule)
+        {
+            Console.WriteLine($"Schedule:    {schedule} ({state.LastScheduleAt:yyyy-MM-dd HH:mm} UTC)");
         }
 
         return 0;

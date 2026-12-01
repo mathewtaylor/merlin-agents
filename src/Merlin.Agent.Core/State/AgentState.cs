@@ -87,6 +87,11 @@ namespace Merlin.Agent.Core.State;
 /// server has said otherwise</b>, and while false the inventory queries are not run at all — see
 /// <c>SoftwareInventoryGate</c>.
 /// </param>
+/// <param name="LastScheduleDetail">
+/// The last thing worth saying about the other component's schedule being moved onto the current
+/// cadence — or failing to move — for <c>status</c>. Local only: it is not part of the report.
+/// </param>
+/// <param name="LastScheduleAt">When <paramref name="LastScheduleDetail"/> was recorded.</param>
 public sealed record AgentStateData(
     string ServerUrl,
     Guid DeviceId,
@@ -113,7 +118,9 @@ public sealed record AgentStateData(
     DateTimeOffset? LastUpdateAt = null,
     string? LastUpdateDetail = null,
     string? LastRevertedVersion = null,
-    bool SoftwareInventoryEnabled = false)
+    bool SoftwareInventoryEnabled = false,
+    string? LastScheduleDetail = null,
+    DateTimeOffset? LastScheduleAt = null)
 {
     /// <summary>The recorded installed version of one component.</summary>
     /// <param name="component">The component.</param>

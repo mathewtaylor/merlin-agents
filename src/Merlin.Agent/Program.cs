@@ -5,6 +5,7 @@ using Merlin.Agent.Core.Collection;
 using Merlin.Agent.Core.Contracts;
 using Merlin.Agent.Core.Crypto;
 using Merlin.Agent.Core.Platform;
+using Merlin.Agent.Core.Schedule;
 using Merlin.Agent.Core.State;
 using Merlin.Agent.Core.Update;
 using Merlin.Agent.Transport;
@@ -17,7 +18,7 @@ namespace Merlin.Agent;
 /// <remarks>
 /// <para>
 /// <b>A one-shot process, not a service.</b> It runs, collects, reports and exits — typically in
-/// two or three seconds, every six hours, from the platform's own scheduler. Nothing stays resident,
+/// two or three seconds, every hour, from the platform's own scheduler. Nothing stays resident,
 /// so idle cost is zero and there is no listening socket on an employee machine; a crashed run
 /// simply fires again next interval instead of staying dead and looking like a passing check; and
 /// the binary is never locked, so updating it is a file swap.
@@ -358,7 +359,10 @@ public static class Program
             // NO MINIMUM INTERVAL. The agent collects, and skipping a collection to spare a
             // download would trade the thing this machine exists to do for the thing it does on
             // the side.
-            minimumInterval: null);
+            minimumInterval: null,
+
+            // The UPDATER's schedule — never this process's own. See ScheduleHealer.
+            scheduleHealer: ScheduleHealer.ForThisMachine(InstallLayout.Current));
 
         UpdateTurnResult outcome = await turn.RunAsync().ConfigureAwait(false);
 
@@ -384,7 +388,7 @@ public static class Program
 
                 // Not being able to take it means the updater is mid-run and may be replacing this
                 // very binary. Reporting anyway would be harmless; collecting into a directory
-                // being rewritten would not. The scheduler fires again in six hours.
+                // being rewritten would not. The scheduler fires again within the hour.
                 Console.Error.WriteLine(
                     "The updater is running. Nothing was collected; the agent will try again on "
                     + "its next scheduled run.");
@@ -613,6 +617,11 @@ public static class Program
             {
                 Console.WriteLine($"             {detail}");
             }
+        }
+
+        if (state.LastScheduleDetail is { Length: > 0 } schedule)
+        {
+            Console.WriteLine($"Schedule:    {schedule} ({state.LastScheduleAt:yyyy-MM-dd HH:mm} UTC)");
         }
     }
 

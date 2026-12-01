@@ -12,12 +12,12 @@ namespace Merlin.Agent.Core.Update;
 public enum AgentComponent
 {
     /// <summary>
-    /// <c>merlin-agent</c> — collects and reports every six hours, and replaces the updater.
+    /// <c>merlin-agent</c> — collects and reports every hour, and replaces the updater.
     /// </summary>
     Agent,
 
     /// <summary>
-    /// <c>merlin-updater</c> — checks every six hours whether Merlin advertises a different version, and
+    /// <c>merlin-updater</c> — checks every hour whether Merlin advertises a different version, and
     /// replaces the agent.
     /// </summary>
     Updater,

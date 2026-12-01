@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Merlin.Agent.Core.Crypto;
+using Merlin.Agent.Core.Schedule;
 using Merlin.Agent.Core.State;
 
 namespace Merlin.Agent.Core.Update;
@@ -255,6 +256,7 @@ public sealed class UpdateTurn
     private readonly Func<HttpClient> _transport;
     private readonly BinaryProbe _probe;
     private readonly UpdateWindows _windows;
+    private readonly ScheduleHealer? _scheduleHealer;
 
     /// <summary>Initialises a new instance of the <see cref="UpdateTurn"/> class.</summary>
     /// <param name="self">Which component is running.</param>
@@ -290,6 +292,10 @@ public sealed class UpdateTurn
     /// <param name="concurrentSwapWindow">
     /// Overrides <see cref="ConcurrentSwapWindow"/>. Tests only.
     /// </param>
+    /// <param name="scheduleHealer">
+    /// Moves the OTHER component's schedule onto the current cadence, or <c>null</c> to leave
+    /// schedules alone. See <see cref="ScheduleHealer"/>.
+    /// </param>
     public UpdateTurn(
         AgentComponent self,
         InstallLayout layout,
@@ -304,7 +310,8 @@ public sealed class UpdateTurn
         Func<HttpClient>? transport = null,
         BinaryProbe? probe = null,
         UpdateWindows? windows = null,
-        TimeSpan? concurrentSwapWindow = null)
+        TimeSpan? concurrentSwapWindow = null,
+        ScheduleHealer? scheduleHealer = null)
     {
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(session);
@@ -325,6 +332,7 @@ public sealed class UpdateTurn
         _transport = transport ?? (() => new HttpClient { Timeout = TimeSpan.FromMinutes(10) });
         _probe = probe ?? BinaryProbe.Default;
         _windows = windows ?? UpdateWindows.Default;
+        _scheduleHealer = scheduleHealer;
     }
 
     /// <summary>
@@ -434,6 +442,8 @@ public sealed class UpdateTurn
             _writeState(state);
         }
 
+        state = HealSchedule(state, now);
+
         try
         {
             // THE UPDATE TURN COMES AFTER THE WORK AND IS NOT GATED ON IT. Recovery runs before any
@@ -489,6 +499,54 @@ public sealed class UpdateTurn
         {
             return new UpdateTurnResult(UpdateTurnStatus.Completed, state, exception.Message);
         }
+    }
+
+    /// <summary>
+    /// Moves the OTHER component's schedule onto the current cadence, under the lock this turn holds.
+    /// </summary>
+    /// <remarks>
+    /// <b>Before the update work, and in a fault boundary of its own.</b> It needs no network, so a
+    /// machine that cannot reach Merlin still converges; and neither can stop the other — a
+    /// download fault must not skip the heal, and a heal fault must not skip a recovery. Only a
+    /// change or a failure is recorded; a schedule already on the cadence is not written and says
+    /// nothing.
+    /// </remarks>
+    private AgentStateData HealSchedule(AgentStateData state, DateTimeOffset now)
+    {
+        if (_scheduleHealer is null)
+        {
+            return state;
+        }
+
+        AgentComponent other = InstallLayout.Target(_self);
+        string? detail;
+
+        try
+        {
+            detail = _scheduleHealer.Heal(other).Detail;
+        }
+
+        // UNFILTERED, for the same reason as the update turn's: whatever goes wrong here, the answer
+        // is a detail line and a machine that keeps its old schedule.
+#pragma warning disable CA1031
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            detail = $"The schedule for {InstallLayout.FileName(other)} was not checked: {exception.Message}";
+        }
+
+        if (detail is null)
+        {
+            return state;
+        }
+
+        // A changed schedule is worth a line on an unattended run, like a swap.
+        _swapLog(detail);
+
+        AgentStateData recorded = state with { LastScheduleDetail = detail, LastScheduleAt = now };
+        _writeState(recorded);
+
+        return recorded;
     }
 
     private static MachineLockAttempt Acquire(string stateDirectory)
