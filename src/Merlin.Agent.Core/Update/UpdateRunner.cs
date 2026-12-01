@@ -5,13 +5,14 @@ namespace Merlin.Agent.Core.Update;
 
 /// <summary>How long a component may be silent after being replaced before it is put back.</summary>
 /// <param name="Agent">
-/// The agent collects every six hours, so twenty-four is four missed runs — long enough that a
-/// laptop shut for a night is never mistaken for a broken binary, short enough that a machine which
-/// really has gone dark comes back the next day.
+/// Twenty-four hours — four missed runs at the old six-hourly cadence, twenty-four at the hourly one.
+/// Deliberately NOT shortened with the cadence: it is measured in wall-clock time because what it
+/// must not mistake for a broken binary is a laptop shut for a night, and that is as long as it ever
+/// was. A machine that really has gone dark still comes back the next day.
 /// </param>
 /// <param name="Updater">
-/// The updater runs every six hours, so seventy-two is twelve missed runs. Wider than the agent's on purpose:
-/// a machine off for a weekend is ordinary, and a spurious revert costs a working binary.
+/// Seventy-two hours, unchanged by the move to hourly for the same reason. Wider than the agent's on
+/// purpose: a machine off for a weekend is ordinary, and a spurious revert costs a working binary.
 /// </param>
 public sealed record UpdateWindows(TimeSpan Agent, TimeSpan Updater)
 {

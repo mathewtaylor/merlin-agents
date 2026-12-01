@@ -195,6 +195,19 @@ the outgoing packs are retained as `queries.previous` only beside a retained `me
 and a revert puts both back. Any failure leaves the `queries/` that was there; the whole swap runs
 under the machine lock, so no collection reads the packs while they move.
 
+**The schedules are kept on the current cadence, and only their interval moves.** Each update turn
+compares the OTHER component's schedule — the `Merlin Agent` / `Merlin Updater` scheduled tasks,
+the `com.merlinassure.*` launch daemons, or `merlin-agent.timer` / `merlin-updater.timer` — with
+the hourly cadence and, when it differs, substitutes the repeat interval inside the definition that
+is already on the machine. Names, paths, the run-as account and every other trigger are left
+exactly as the installer wrote them, and a definition not in the installer's shape is not touched.
+The new definition is written beside the old and renamed over it (or, on Windows, registered from
+XML staged in the install's `.staging/` directory, never `%TEMP%`, because that XML names what a
+SYSTEM task executes), then the scheduler re-reads it: `systemctl daemon-reload` and
+`try-restart`, `launchctl bootout` and `bootstrap`, or `schtasks /Create /F`. If any step fails the
+previous definition is put back and reloaded, and the failure is recorded for `status`. It runs
+under the machine lock, needs no network, and never creates a schedule that is not there.
+
 The residual is both binaries broken at once — a release bad in both, or an antivirus engine
 quarantining both. Nothing on the machine recovers and it needs a manual reinstall; staged rollout
 is what bounds that to one or two machines instead of the fleet, and is not optional for that
@@ -215,8 +228,8 @@ do, because the update answer described below is not signed and TLS is the only 
 it in transit.
 
 **Both binaries ask about updates, not just the updater.** Each takes the same turn against the
-same signed `GET` — the updater every six hours, and the agent on every collection, which is also every six
-hours with no minimum interval of its own. So a device issues that request about eight times a day,
+same signed `GET` — the updater every hour, and the agent on every collection, which is also every
+hour with no minimum interval of its own. So a device issues that request about forty-eight times a day,
 and either component may follow it with a download from an allowlisted release host: the updater
 fetches a package to replace the agent, and the agent fetches one to replace the updater. Nothing
 else is contacted, ever.
@@ -233,7 +246,7 @@ It writes to that same directory per platform:
 prints. Reading it does need the superuser on macOS and Linux, because the directory around it is
 `0700` to protect `device.key`; run `merlin-agent status` with `sudo` there. On Windows the
 `%ProgramData%` ACL leaves it readable. It also records what each component is running, when each last
-ran, and what the last swap did, which is what makes an unattended update inspectable on the machine
+ran, what the last swap did, and the last schedule it moved, which is what makes an unattended update inspectable on the machine
 rather than only in Merlin. `device.key` exists only where the key is software-held, and is
 protected as described in § 2. `merlin-agent.lock` is what keeps the two components from ever
 running at once.
