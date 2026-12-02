@@ -75,7 +75,7 @@ public static class WindowsNormaliser
     /// — the machine's inventory includes it, the person is not named.
     /// </remarks>
     private static readonly SoftwareSource[] _software =
-        [new("software", "name", "version", "publisher")];
+        [new("software", "name", "version", "publisher", WindowsStorePackages.IsSystemPackage)];
 
     /// <summary>
     /// Reads one value out of the Entra join-info rows.

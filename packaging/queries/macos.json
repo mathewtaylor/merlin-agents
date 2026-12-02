@@ -106,10 +106,16 @@
         "slow machine can most afford to lose. Exactly two columns. The apps table also carries",
         "the bundle path, which for an app in a home directory's Applications folder names its",
         "owner; it is not selected. macOS records no publisher for a bundle, so none is sent.",
+        "",
+        "ONLY THE APPS IN /Applications, AT THE TOP LEVEL (Utilities included). The table walks every",
+        "bundle on the disk: macOS's own system apps and agents under /System, input methods, and",
+        "the helper apps nested inside other apps. That was ~480 entries on one Mac, ~60 of them",
+        "programs anybody chose to install. The path is filtered on, never returned. Hidden",
+        "bundles (a leading dot) are helpers, not apps.",
         "Always collected; Merlin keeps it only when the deployment has switched software",
         "inventory on, and drops it otherwise."
       ],
-      "sql": "SELECT name, bundle_short_version FROM apps;",
+      "sql": "SELECT name, bundle_short_version FROM apps WHERE path LIKE '/Applications/%.app' AND path NOT LIKE '/Applications/%.app/%' AND name NOT LIKE '.%';",
       "purpose": "Installed applications, checked against the organisation's approved list (A.8.19)."
     }
   }

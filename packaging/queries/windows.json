@@ -127,13 +127,17 @@
     "software": {
       "$comment": [
         "THE SOFTWARE INVENTORY, and the last query on purpose: it is the largest and the one a",
-        "slow machine can most afford to lose. Exactly three columns. The programs table also",
+        "slow machine can most afford to lose. Three columns are sent. The programs table also",
         "carries install_location, install_source, uninstall_string and per-user entries from",
         "loaded user hives; none of the path columns is selected, so no home directory and no",
         "user name is ever returned to the agent. Always collected; Merlin keeps it only when the",
-        "deployment has switched software inventory on, and drops it otherwise."
+        "deployment has switched software inventory on, and drops it otherwise.",
+        "",
+        "package_family_name is read ONLY to leave out Microsoft Store system packages (set on",
+        "MSIX rows, empty on installed programs) and is never sent. The rule is",
+        "WindowsStorePackages.IsSystemPackage in the agent."
       ],
-      "sql": "SELECT name, version, publisher FROM programs;",
+      "sql": "SELECT name, version, publisher, package_family_name FROM programs;",
       "purpose": "Installed software, checked against the organisation's approved list (A.8.19)."
     }
   }

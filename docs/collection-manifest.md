@@ -63,6 +63,13 @@ never becomes a pass or a failure.
   macOS sends no publisher (a bundle has none) and Debian-family Linux sends none either (the only
   candidate, the maintainer, is often a person). An approved-list entry that names a publisher
   therefore never matches those machines; leave the publisher blank for software they run.
+- **The inventory lists programs people use, not the operating system's parts** (0.8.0). macOS
+  lists only the apps at the top level of `/Applications` (Utilities included), never the system
+  apps under `/System`, hidden bundles or helper apps nested inside other apps; the path is
+  filtered on, never sent. Windows leaves out Microsoft Store system packages (Microsoft-published
+  or certificate-subject-only MSIX packages, and MSIX packages with no display name) and keeps
+  installed programs and third-party Store apps. `package_family_name` is read for that decision
+  and never sent. Merlin drops Microsoft runtimes and GUID-named components on its side.
 - **An inventory is bounded** at 5,000 items and about 450,000 characters, so a very large one
   cannot push the report past Merlin's body limit and cost the machine its posture readings. A list
   cut short loses its tail. A query that returns nothing sends no list at all, which Merlin reads

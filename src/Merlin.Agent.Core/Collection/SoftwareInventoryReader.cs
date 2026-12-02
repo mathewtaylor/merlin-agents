@@ -70,6 +70,11 @@ public static class SoftwareInventoryReader
         {
             foreach (Dictionary<string, string> row in results.Rows(source.Query))
             {
+                if (source.Skip is not null && source.Skip(row))
+                {
+                    continue;
+                }
+
                 string? name = Clean(Column(row, source.NameColumn), MaxNameLength);
 
                 if (name is not null && trimName is not null)
@@ -139,8 +144,13 @@ public static class SoftwareInventoryReader
 /// <param name="NameColumn">The column holding the name.</param>
 /// <param name="VersionColumn">The column holding the version.</param>
 /// <param name="PublisherColumn">The column holding the publisher, or <c>null</c> to send none.</param>
+/// <param name="Skip">
+/// An optional rule that leaves a row out before anything is read from it — for a platform
+/// component the query cannot exclude in SQL. Columns it reads are never sent.
+/// </param>
 public sealed record SoftwareSource(
     string Query,
     string NameColumn,
     string VersionColumn,
-    string? PublisherColumn);
+    string? PublisherColumn,
+    Func<IReadOnlyDictionary<string, string>, bool>? Skip = null);
