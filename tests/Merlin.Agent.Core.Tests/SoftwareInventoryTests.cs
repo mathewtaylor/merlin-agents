@@ -52,6 +52,29 @@ public sealed class SoftwareInventoryTests
     }
 
     [Fact]
+    public void WindowsLeavesOutMicrosoftStoreSystemPackagesAndKeepsProgramsAndThirdPartyStoreApps()
+    {
+        OsqueryResults results = new();
+        results.Add("software",
+        [
+            Row(("name", "Example Browser"), ("version", "131.0.1"), ("publisher", "Example Software Ltd"), ("package_family_name", "")),
+            Row(("name", "Microsoft Teams Classic"), ("version", "1.7"), ("publisher", "Microsoft Corporation"), ("package_family_name", "")),
+            Row(("name", "Example Chat"), ("version", "2.3"), ("publisher", "Example Chat Inc."), ("package_family_name", "ExampleChat.Desktop_8xx8rvfyw5nnt")),
+            Row(("name", "Copilot"), ("version", "1.25"), ("publisher", "Microsoft Corporation"), ("package_family_name", "Microsoft.Copilot_8wekyb3d8bbwe")),
+            Row(("name", "Game Bar"), ("version", "7.1"), ("publisher", "Microsoft Corp."), ("package_family_name", "Microsoft.XboxGamingOverlay_8wekyb3d8bbwe")),
+            Row(("name", "Windows Web Experience Pack"), ("version", "5.2"), ("publisher", "Microsoft Windows"), ("package_family_name", "MicrosoftWindows.Client.WebExperience_cw5n1h2txyewy")),
+            Row(("name", "Windows.PrintDialog"), ("version", "6.2"), ("publisher", "CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"), ("package_family_name", "Windows.PrintDialog_cw5n1h2txyewy")),
+            Row(("name", "AppUp.IntelGraphicsExperience"), ("version", "1.100"), ("publisher", "INTEL CORP"), ("package_family_name", "AppUp.IntelGraphicsExperience_8j3eq9eme6ctt")),
+        ]);
+
+        IReadOnlyList<AgentSoftwareItem>? software =
+            WindowsNormaliser.ToPayload(results, DateTimeOffset.UnixEpoch, "test", null).Software;
+
+        Assert.NotNull(software);
+        Assert.Equal(["Example Browser", "Microsoft Teams Classic", "Example Chat"], software.Select(item => item.Name));
+    }
+
+    [Fact]
     public void MacOsDropsTheAppSuffixAndSendsNoPublisher()
     {
         OsqueryResults results = new();
