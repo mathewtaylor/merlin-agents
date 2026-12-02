@@ -665,12 +665,17 @@ public static class Program
 
     private static string[] SupplementalManifest() => AgentPlatformInfo.Current switch
     {
-        AgentOs.Windows => ["net accounts — the local password and lockout policy"],
+        AgentOs.Windows =>
+        [
+            "net accounts — the local password and lockout policy",
+            "w32tm /query /status — which time source the clock follows",
+        ],
         AgentOs.MacOs =>
         [
             "pwpolicy -getaccountpolicies — the local password policy",
             "defaults read /Library/Preferences/com.apple.SoftwareUpdate LastSuccessfulDate — "
                 + "when a software update last succeeded",
+            "systemsetup -getusingnetworktime / -getnetworktimeserver — whether network time is on",
         ],
         _ =>
         [
@@ -679,6 +684,7 @@ public static class Program
             "/sys/class/tpm/tpm0/tpm_version_major — whether a TPM is present",
             "the package database's modification time — when software was last installed",
             "ufw status / firewall-cmd --state / nft list ruleset — the host firewall's state",
+            "timedatectl show / show-timesync — whether the clock is synchronised",
         ],
     };
 

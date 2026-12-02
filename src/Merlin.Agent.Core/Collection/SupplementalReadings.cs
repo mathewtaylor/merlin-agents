@@ -38,6 +38,7 @@ namespace Merlin.Agent.Core.Collection;
 /// <param name="TpmPresent">Whether a hardware security processor is present.</param>
 /// <param name="TpmVersion">Its version, where readable.</param>
 /// <param name="LastUpdateInstalledAt">When a package or update was last installed.</param>
+/// <param name="TimeSync">The OS's own time-synchronisation status (A.8.17), where readable.</param>
 public sealed record SupplementalReadings(
     int? PasswordMinimumLength = null,
     bool? PasswordComplexityEnabled = null,
@@ -51,7 +52,8 @@ public sealed record SupplementalReadings(
     bool? SecureBootEnabled = null,
     bool? TpmPresent = null,
     string? TpmVersion = null,
-    DateTimeOffset? LastUpdateInstalledAt = null)
+    DateTimeOffset? LastUpdateInstalledAt = null,
+    AgentTimeSyncReading? TimeSync = null)
 {
     /// <summary>
     /// Folds these readings into a payload, keeping whichever source actually observed something.
@@ -79,6 +81,7 @@ public sealed record SupplementalReadings(
             Accounts = accounts,
             Hardening = hardening,
             Patching = patching,
+            TimeSync = TimeSync ?? payload.TimeSync,
         };
     }
 
