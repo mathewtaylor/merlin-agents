@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Merlin.Agent.Core.Collection;
@@ -201,8 +202,11 @@ public sealed class OsqueryRunner
         // last one overshoot by its whole timeout — thirty seconds past a bound chosen to fit
         // inside the updater's lock wait, which is the difference between a bound that holds and
         // one that nearly does.
+        // UTF-8, ALWAYS: osqueryi writes UTF-8 JSON on every platform, and the Windows default
+        // (the console's OEM code page) garbled every non-ASCII name — "Intel® Rapid Storage"
+        // reached Merlin as "Intel┬« Rapid Storage". No BOM is emitted, so none is expected.
         ProcessOutcome outcome = ProcessRunner.Run(
-            _osqueryPath, arguments, _deadline.Clamp(timeout));
+            _osqueryPath, arguments, _deadline.Clamp(timeout), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 
         if (!outcome.Started)
         {

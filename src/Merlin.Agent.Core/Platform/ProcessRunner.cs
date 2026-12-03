@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 
 namespace Merlin.Agent.Core.Platform;
 
@@ -93,13 +94,26 @@ public static class ProcessRunner
     /// <see cref="ProcessOutcome.Started"/> <c>false</c> — callers clamp this to a shared
     /// collection deadline, and a spent one must cost nothing rather than a spawn and a kill.
     /// </param>
+    /// <param name="outputEncoding">
+    /// How to decode standard output, or null for the platform default.
+    /// <b>Pass UTF-8 for a program that always writes UTF-8 — osquery above all.</b> On Windows the
+    /// default is the console's OEM code page (437 on an English machine), which is right for
+    /// <c>w32tm</c> and <c>netsh</c> but turns osquery's UTF-8 into mojibake: "Intel® Rapid Storage"
+    /// arrived at Merlin as "Intel┬« Rapid Storage", and an approved-list entry made from that name
+    /// stops matching the day the name is read correctly.
+    /// </param>
     /// <returns>What happened.</returns>
-    public static ProcessOutcome Run(string fileName, IEnumerable<string> arguments, TimeSpan timeout)
+    public static ProcessOutcome Run(
+        string fileName,
+        IEnumerable<string> arguments,
+        TimeSpan timeout,
+        Encoding? outputEncoding = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
         ArgumentNullException.ThrowIfNull(arguments);
 
         ProcessStartInfo startInfo = Describe(fileName);
+        startInfo.StandardOutputEncoding = outputEncoding;
 
         foreach (string argument in arguments)
         {
