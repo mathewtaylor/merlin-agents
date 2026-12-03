@@ -46,6 +46,14 @@ worse promise than no manifest. `merlin-agent status --manifest` prints this lis
 | Linux | `/sys/class/tpm/tpm0/tpm_version_major` | Whether a TPM is present, and its version |
 | Linux | Package database mtime | When software was last installed |
 | Linux | `ufw status` / `firewall-cmd --state` / `nft list ruleset` | Host firewall state |
+| Windows | `w32tm /query /status` | Which time source the clock follows, and whether it is synchronised (A.8.17) |
+| macOS | `systemsetup -getusingnetworktime` / `-getnetworktimeserver` | Whether network time is on, and its server (A.8.17) |
+| Linux | `timedatectl show` / `timedatectl show-timesync -p ServerName --value` | Whether the clock is synchronised, and the `timesyncd` server (A.8.17) |
+
+**The clock itself is measured by Merlin, not by the agent.** Each report states the correction the
+agent added to its clock when it signed the request (`clockCorrectionSeconds`), and Merlin subtracts
+it from the signed timestamp's skew to get the machine's own clock error. The agent contacts no time
+server.
 
 None of these takes a username, touches a home directory, or is parsed for an identity. No value is
 interpolated into a command line; arguments are passed as a list and no shell is involved.
@@ -56,6 +64,10 @@ Recorded here rather than papered over. A gap means Merlin shows the signal as *
 never becomes a pass or a failure.
 
 ### All platforms
+
+- **The clock error includes network latency** — a second or two at most, against Merlin's
+  60-second criterion. An agent older than 0.9.0 reports no correction, so its clock error is
+  unknown.
 
 - **Installed software is name, version and publisher only**, and the inventory queries run only
   after the deployment has told this machine that software inventory is switched on (off by
@@ -76,6 +88,9 @@ never becomes a pass or a failure.
   as not observed and leaves the previous list in place.
 
 ### Windows
+
+- **`w32tm` localises its labels.** On a Windows in a language other than English the time-sync
+  reading is not observed rather than guessed.
 
 - **The screen-lock timeout is observed only where a machine-scope policy sets it.** The one
   machine-wide source is `InactivityTimeoutSecs` — *Interactive logon: Machine inactivity limit* —
@@ -107,6 +122,10 @@ never becomes a pass or a failure.
   than read directly. Where the centre says nothing, the reading is null.
 
 ### macOS
+
+- **Network time reads as ON, not as SYNCHRONISED.** macOS exposes no machine-scope
+  "synchronised" flag, so a Mac with network time on but no reachable server reports synchronised;
+  Merlin's measured clock error is what catches it.
 
 macOS exposes materially less of its security posture at machine scope than Windows does, and
 several of these gaps are structural rather than temporary.

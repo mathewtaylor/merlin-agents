@@ -277,6 +277,13 @@ public sealed record AgentUpdateResponse(string Version, string PackageEndpoint,
 /// <see cref="AgentUpdateResponse"/>), so a server with inventory switched off drops this field
 /// before anything is stored. See <c>docs/privacy.md</c> § software inventory.
 /// </param>
+/// <param name="ClockCorrectionSeconds">
+/// The correction, in seconds, this agent ADDED to its own clock when it stamped the request
+/// carrying this payload — the offset learned from an earlier refusal, or <c>0</c>. Set by the
+/// transport at send time, never by collection. Lets Merlin recover the raw clock error, which
+/// the corrected stamp alone hides.
+/// </param>
+/// <param name="TimeSync">The OS's own time-synchronisation status, or <c>null</c>.</param>
 public sealed record AgentReportPayload(
     DateTimeOffset CollectedAt,
     string AgentVersion,
@@ -300,7 +307,25 @@ public sealed record AgentReportPayload(
     string? UpdaterVersion = null,
     string? LastUpdateOutcome = null,
     string? LastUpdateDetail = null,
-    IReadOnlyList<AgentSoftwareItem>? Software = null);
+    IReadOnlyList<AgentSoftwareItem>? Software = null,
+    long? ClockCorrectionSeconds = null,
+    AgentTimeSyncReading? TimeSync = null);
+
+/// <summary>
+/// Whether this machine keeps its own clock right (A.8.17), as its operating system reports it.
+/// </summary>
+/// <remarks>
+/// <b>Machine configuration, read the way the OS itself reports it.</b> No time server is
+/// contacted: the agent makes no network call to measure its clock. Merlin measures the error
+/// itself from the signed timestamp and <see cref="AgentReportPayload.ClockCorrectionSeconds"/>.
+/// </remarks>
+/// <param name="Synchronised">
+/// Whether the OS says its clock is synchronised to a network time source — <c>timedatectl</c>'s
+/// <c>NTPSynchronized</c> on Linux, a <c>w32tm</c> source other than the local CMOS clock on
+/// Windows, network time switched on on macOS. <c>null</c> where it could not be read.
+/// </param>
+/// <param name="Source">The time source the OS names, where it names one.</param>
+public sealed record AgentTimeSyncReading(bool? Synchronised, string? Source);
 
 /// <summary>
 /// One installed program or package.

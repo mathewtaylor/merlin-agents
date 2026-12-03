@@ -180,11 +180,20 @@ public sealed class ReportClient : IDisposable
         Guid deviceId,
         DateTimeOffset now)
     {
-        byte[] body = JsonSerializer.SerializeToUtf8Bytes(payload, WireJsonContext.Default.AgentReportPayload);
-        string json = Encoding.UTF8.GetString(body);
+        string json = string.Empty;
 
         for (int attempt = 0; attempt < 2; attempt++)
         {
+            // THE CORRECTION TRAVELS WITH THE STAMP IT WAS APPLIED TO (A.8.17). The signed stamp
+            // is this machine's clock PLUS the offset, so on its own it agrees with Merlin even on
+            // a machine an hour out; stating the offset is what lets Merlin recover the raw clock
+            // error. Serialised per attempt because a refusal can relearn the offset, and a body
+            // carrying the previous one would misstate the retry's stamp by exactly that change.
+            byte[] body = JsonSerializer.SerializeToUtf8Bytes(
+                payload with { ClockCorrectionSeconds = ClockOffsetSeconds },
+                WireJsonContext.Default.AgentReportPayload);
+            json = Encoding.UTF8.GetString(body);
+
             using HttpRequestMessage message = Build("api/agent/report", body, deviceId, now);
 
             // A REPORT THAT COULD NOT BE MADE IS A FAILED REPORT, NOT A THROWN ONE — and this is

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.Versioning;
 using Merlin.Agent.Core.Collection;
+using Merlin.Agent.Core.Contracts;
 using Merlin.Agent.Core.Platform;
 
 namespace Merlin.Agent.Collection;
@@ -72,8 +73,13 @@ public static class HostReader
     private static SupplementalReadings ReadWindows(CollectionDeadline deadline)
     {
         string? output = CommandRunner.Run("net", ["accounts"], deadline.Clamp(_timeout));
+        SupplementalReadings policy = output is null ? new SupplementalReadings() : WindowsPasswordPolicy.Parse(output);
 
-        return output is null ? new SupplementalReadings() : WindowsPasswordPolicy.Parse(output);
+        // A.8.17: which source the Windows Time service is taking time from. Read-only — /query
+        // changes nothing and contacts no server.
+        string? timeStatus = CommandRunner.Run("w32tm", ["/query", "/status"], deadline.Clamp(_timeout));
+
+        return policy with { TimeSync = TimeSyncStatus.ParseWindows(timeStatus) };
     }
 
     /// <summary>
@@ -111,18 +117,26 @@ public static class HostReader
             ["read", "/Library/Preferences/com.apple.SoftwareUpdate", "LastSuccessfulDate"],
             deadline.Clamp(_timeout));
 
+        // A.8.17: whether network time is switched on, and the server named. systemsetup needs
+        // root, which a launch daemon has; both are reads.
+        string? networkTime = CommandRunner.Run(
+            "/usr/sbin/systemsetup", ["-getusingnetworktime"], deadline.Clamp(_timeout));
+        string? timeServer = CommandRunner.Run(
+            "/usr/sbin/systemsetup", ["-getnetworktimeserver"], deadline.Clamp(_timeout));
+
         return new SupplementalReadings(
             PasswordMinimumLength: policy is null
                 ? null
                 : FindKeyedInteger(policy, "policyAttributeMinimumLength"),
-            LastUpdateInstalledAt: MacOsSoftwareUpdate.Parse(lastUpdate).LastUpdateInstalledAt);
+            LastUpdateInstalledAt: MacOsSoftwareUpdate.Parse(lastUpdate).LastUpdateInstalledAt,
+            TimeSync: TimeSyncStatus.ParseMacOs(networkTime, timeServer));
     }
 
     /// <summary>
     /// Reads the Linux signals that live in the filesystem rather than in a table.
     /// </summary>
     /// <remarks>
-    /// Four file reads and one command, all of them machine-scope and none of them touching a home
+    /// Four file reads and up to three commands, all of them machine-scope and none of them touching a home
     /// directory. Each is independently <c>null</c>-able: a machine with no EFI variables still
     /// reports its password policy, and one with no <c>pwquality</c> still reports its TPM.
     /// </remarks>
@@ -142,7 +156,29 @@ public static class HostReader
             SecureBootEnabled: LinuxSecureBoot(),
             TpmPresent: present,
             TpmVersion: version,
-            LastUpdateInstalledAt: LinuxLastPackageChange());
+            LastUpdateInstalledAt: LinuxLastPackageChange(),
+            TimeSync: LinuxTimeSync(deadline));
+    }
+
+    /// <summary>
+    /// Reads whether the kernel's clock is synchronised, from <c>timedatectl</c>.
+    /// </summary>
+    /// <remarks>
+    /// A machine without systemd has no <c>timedatectl</c>, and reports not-observed rather than
+    /// unsynchronised. The server name is asked of <c>systemd-timesyncd</c> only; under
+    /// <c>chrony</c> that second command fails and the reading carries no source.
+    /// </remarks>
+    private static AgentTimeSyncReading? LinuxTimeSync(CollectionDeadline deadline)
+    {
+        string? show = CommandRunner.Run("/usr/bin/timedatectl", ["show"], deadline.Clamp(_timeout));
+        string? server = show is null
+            ? null
+            : CommandRunner.Run(
+                "/usr/bin/timedatectl",
+                ["show-timesync", "-p", "ServerName", "--value"],
+                deadline.Clamp(_timeout));
+
+        return TimeSyncStatus.ParseLinux(show, server);
     }
 
     /// <summary>
